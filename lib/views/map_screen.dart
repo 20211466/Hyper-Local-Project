@@ -1315,6 +1315,12 @@ class MapScreenState extends State<MapScreen> {
                                             )) {
                                           return 'already_joined';
                                         }
+                                        final kicked =
+                                            latestData['kickedUsers'];
+                                        if (kicked is List &&
+                                            kicked.contains(joiningUser.uid)) {
+                                          return 'kicked';
+                                        }
 
                                         final now = DateTime.now();
                                         final deadline = _readMeetingDate(
@@ -1358,9 +1364,12 @@ class MapScreenState extends State<MapScreen> {
 
                                   if (joinStatus == 'full' ||
                                       joinStatus == 'expired' ||
-                                      joinStatus == 'missing') {
+                                      joinStatus == 'missing' ||
+                                      joinStatus == 'kicked') {
                                     final message = switch (joinStatus) {
                                       'full' => '모임 정원이 모두 찼습니다.',
+                                      'kicked' =>
+                                        '방장에 의해 내보내진 모임에는 다시 참여할 수 없습니다.',
                                       'expired' => '모임 마감 시간이 지나 참여할 수 없습니다.',
                                       _ => '이미 삭제된 모임입니다.',
                                     };

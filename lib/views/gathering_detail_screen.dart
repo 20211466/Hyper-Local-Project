@@ -300,6 +300,8 @@ class GatheringDetailScreen extends StatelessWidget {
         if (latest['creatorId'] == user.uid || latestParticipants.contains(user.uid)) {
           return 'already_joined';
         }
+        final kicked = latest['kickedUsers'];
+        if (kicked is List && kicked.contains(user.uid)) return 'kicked';
 
         DateTime? parseDate(dynamic value) {
           if (value is Timestamp) return value.toDate();
@@ -338,6 +340,10 @@ class GatheringDetailScreen extends StatelessWidget {
       }
       if (joinStatus == 'missing') {
         _showSnackBar(context, '이미 삭제된 모임입니다.', Colors.orange);
+        return;
+      }
+      if (joinStatus == 'kicked') {
+        _showSnackBar(context, '방장에 의해 내보내진 모임에는 다시 참여할 수 없습니다.', Colors.orange);
         return;
       }
 

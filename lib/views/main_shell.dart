@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'map_screen.dart';
 import 'gathering_list_screen.dart';
 import '../screens/my_meetups_screen.dart';
+import '../screens/host_page_screen.dart';
 import 'chat_list_screen.dart';
 import '../services/chat_service.dart';
 import '../services/meeting_notification_service.dart';
@@ -30,6 +31,7 @@ class _MainShellState extends State<MainShell> {
     const MapScreen(),
     GatheringListScreen(),
     ChatListScreen(),
+    const HostPageScreen(),
     const MyMeetupsScreen(),
   ];
 
@@ -112,6 +114,10 @@ class _MainShellState extends State<MainShell> {
           BottomNavigationBarItem(icon: Icon(Icons.map), label: '지도'),
           BottomNavigationBarItem(icon: Icon(Icons.list), label: '모임 목록'),
           BottomNavigationBarItem(icon: _ChatTabIcon(), label: '채팅'),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.workspace_premium_outlined),
+            label: '호스트',
+          ),
           BottomNavigationBarItem(icon: Icon(Icons.person), label: '내 정보'),
         ],
       ),

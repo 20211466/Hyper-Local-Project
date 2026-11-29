@@ -201,6 +201,17 @@ class ChatService {
     });
   }
 
+  /// 방장이 참여자를 내보낼 때 채팅방 멤버에서도 제외합니다.
+  Future<void> removeMember(String meetingId, String targetUid) async {
+    if (currentUid == null) throw StateError('로그인이 필요합니다.');
+
+    await _chatRooms.doc(meetingId).update({
+      'members': FieldValue.arrayRemove([targetUid]),
+      'unreadCounts.$targetUid': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   /// 특정 UID가 참가한 채팅방만 조회합니다.
   /// UID를 인자로 받으므로 계정 전환 후 이전 계정의 스트림을 재사용하지 않습니다.
   Stream<QuerySnapshot<Map<String, dynamic>>> chatRoomsStreamFor(String uid) {
