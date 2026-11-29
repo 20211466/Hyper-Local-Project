@@ -1,0 +1,36 @@
+// 기존 firestore.rules의 service cloud.firestore / match /databases/{database}/documents
+// 안에 병합합니다. 이 파일만으로 기존 규칙을 덮어쓰지 마세요.
+match /users/{uid}/private/notificationSettings {
+  allow read: if request.auth != null && request.auth.uid == uid;
+  allow create, update: if request.auth != null && request.auth.uid == uid
+    && request.resource.data.keys().hasOnly([
+      'interestEnabled', 'remindersEnabled', 'radiusMeters', 'center', 'updatedAt'
+    ])
+    && request.resource.data.interestEnabled is bool
+    && request.resource.data.remindersEnabled is bool
+    && request.resource.data.radiusMeters in [1500, 3000, 5000, 8000]
+    && request.resource.data.updatedAt == request.time
+    && (!('center' in request.resource.data) || (
+      request.resource.data.center is map
+      && request.resource.data.center.keys().hasOnly(['lat', 'lng'])
+      && request.resource.data.center.lat is number
+      && request.resource.data.center.lng is number
+      && request.resource.data.center.lat >= -90
+      && request.resource.data.center.lat <= 90
+      && request.resource.data.center.lng >= -180
+      && request.resource.data.center.lng <= 180
+    ))
+    && (!request.resource.data.interestEnabled || 'center' in request.resource.data);
+  allow delete: if request.auth != null && request.auth.uid == uid;
+}
+
+// Admin SDK만 접근합니다. 겹치는 광범위한 allow 규칙이 있으면 그 규칙도
+// 검토해야 합니다. Firestore에서 하나의 allow라도 참이면 접근이 허용됩니다.
+match /meeting_notification_deliveries/{deliveryId} {
+  allow read, write: if false;
+}
+
+// 기존 meetings 생성/수정 규칙이 필드를 제한한다면 startsAt을 허용하고
+// timestamp 자료형, 생성 시 request.time 이후인지 검증해야 합니다.
+// 기존 사용자 규칙에 fcmToken 저장 권한과 preferredCategories 읽기가
+// 허용되어 있는지도 확인하세요. 토큰/설정은 본인만 수정할 수 있어야 합니다.

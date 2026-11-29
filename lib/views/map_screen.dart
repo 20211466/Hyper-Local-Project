@@ -17,6 +17,7 @@ import '../models/gathering_model.dart';
 import '../services/chat_service.dart';
 import '../services/geocoding_service.dart';
 import '../widgets/meetup_card.dart';
+import '../widgets/meeting_start_time_field.dart';
 import 'gathering_detail_screen.dart';
 
 import 'package:geocoding/geocoding.dart';
@@ -1553,6 +1554,7 @@ class MapScreenState extends State<MapScreen> {
 
   void _showInputSheet(LatLng pos) async {
     if (_isSheetOpen) return;
+    DateTime? startsAt;
     _aiPolishFeedback = null;
     _aiPolishFeedbackIsError = false;
     setState(() => _isSheetOpen = true);
@@ -1758,6 +1760,7 @@ class MapScreenState extends State<MapScreen> {
                     ),
                   ],
                 ),
+                MeetingStartTimeField(onChanged: (value) => startsAt = value),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
@@ -1783,6 +1786,21 @@ class MapScreenState extends State<MapScreen> {
                     onPressed: () async {
                       if (_titleController.text.isNotEmpty &&
                           _selectedTime != null) {
+                        final start = startsAt;
+                        final validationNow = DateTime.now();
+                        final deadline = DateTime(
+                          validationNow.year, validationNow.month, validationNow.day,
+                          _selectedTime!.hour, _selectedTime!.minute,
+                        );
+                        if (start == null || !start.isAfter(validationNow) ||
+                            !deadline.isAfter(validationNow) || deadline.isAfter(start)) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text(
+                              '미래의 시작 일시를 선택해주세요. 모집 마감은 현재 이후, 모임 시작 이전이어야 합니다.',
+                            )),
+                          );
+                          return;
+                        }
                         showDialog(
                           context: context,
                           barrierDismissible: false,
@@ -1915,7 +1933,8 @@ class MapScreenState extends State<MapScreen> {
                             _selectedTime!.hour,
                             _selectedTime!.minute,
                           );
-                          final expireTime = d.add(const Duration(days: 3));
+                          // 시작 일시가 나중인 모임도 시작 전에 만료되지 않게 합니다.
+                          final expireTime = start.add(const Duration(days: 3));
                           final user = FirebaseAuth.instance.currentUser;
 
                           final meetingData = {
@@ -1934,6 +1953,7 @@ class MapScreenState extends State<MapScreen> {
                             'currentParticipants': 1,
                             'maxParticipants': _maxParticipants,
                             'deadline': Timestamp.fromDate(d),
+                            'startsAt': Timestamp.fromDate(start),
                             'expireAt': Timestamp.fromDate(expireTime),
                             'creatorId': user?.uid ?? '',
                             'participants': user != null ? [user.uid] : [],

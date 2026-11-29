@@ -1,0 +1,7 @@
+{
+  "functions": [{
+    "source": "functions-notifications",
+    "codebase": "meeting-notifications",
+    "ignore": ["node_modules", "test", "*.log"]
+  }]
+}
