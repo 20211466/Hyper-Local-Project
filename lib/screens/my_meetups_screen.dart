@@ -5,6 +5,7 @@ import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../widgets/meetup_card.dart';
 import '../widgets/manner_volt_dialog.dart';
+import 'notification_settings_screen.dart';
 
 class MyMeetupsScreen extends StatefulWidget {
   const MyMeetupsScreen({super.key});
@@ -921,6 +922,13 @@ class _MyMeetupsScreenState extends State<MyMeetupsScreen> {
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.notifications_outlined),
+              tooltip: '알림 설정',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const NotificationSettingsScreen(),
+              )),
+            ),
             IconButton(
               icon: const Icon(Icons.person_off_outlined),
               tooltip: '차단 관리',
