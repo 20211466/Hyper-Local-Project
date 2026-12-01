@@ -11,8 +11,11 @@ import 'package:google_generative_ai/google_generative_ai.dart';
 
 import '../models/gathering_model.dart';
 import '../services/chat_service.dart';
+import '../services/meetup_waitlist_service.dart';
+import '../services/report_service.dart';
 import '../services/route_service.dart';
 import '../screens/route_guide_screen.dart';
+import '../screens/my_reports_screen.dart';
 
 class GatheringDetailScreen extends StatelessWidget {
   final Gathering gathering;
@@ -74,8 +77,12 @@ class GatheringDetailScreen extends StatelessWidget {
       stream: meetingRef.collection('private').doc('location').snapshots(),
       builder: (context, snapshot) {
         final privateData = snapshot.data?.data();
-        final String address = (privateData?['address'] ?? '').toString().trim();
-        final String destinationName = address.isNotEmpty ? address : neighborhood;
+        final String address = (privateData?['address'] ?? '')
+            .toString()
+            .trim();
+        final String destinationName = address.isNotEmpty
+            ? address
+            : neighborhood;
         final bool hasDestination = latitude != 0 && longitude != 0;
 
         return Container(
@@ -93,35 +100,57 @@ class GatheringDetailScreen extends StatelessWidget {
                 children: [
                   Icon(Icons.location_on, color: Colors.green),
                   SizedBox(width: 7),
-                  Text('모임 장소 주소', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Text(
+                    '모임 장소 주소',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
                 ],
               ),
               const SizedBox(height: 9),
               const Text(
                 '모임 참여가 완료되었습니다. 현재 위치에서 모임 장소까지 앱 안에서 길안내를 시작할 수 있습니다.',
-                style: TextStyle(fontSize: 12, color: Colors.black54, height: 1.35),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.black54,
+                  height: 1.35,
+                ),
               ),
               const SizedBox(height: 8),
               if (snapshot.hasError)
                 const Text(
                   '주소를 불러오지 못했습니다. Firestore 보안 규칙에서 참여자 주소 읽기 권한을 확인해주세요.',
-                  style: TextStyle(fontSize: 13, color: Colors.redAccent, height: 1.4),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Colors.redAccent,
+                    height: 1.4,
+                  ),
                 )
-              else if (snapshot.connectionState == ConnectionState.waiting && privateData == null)
+              else if (snapshot.connectionState == ConnectionState.waiting &&
+                  privateData == null)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 6),
                   child: LinearProgressIndicator(minHeight: 2),
                 )
               else if (address.isNotEmpty)
-                Text(address, style: const TextStyle(fontSize: 14, height: 1.45))
+                Text(
+                  address,
+                  style: const TextStyle(fontSize: 14, height: 1.45),
+                )
               else
                 const Text(
                   '저장된 상세 주소가 없습니다. 아래 길찾기는 모임 좌표를 기준으로 실행됩니다.',
-                  style: TextStyle(fontSize: 13, color: Colors.black54, height: 1.4),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Colors.black54,
+                    height: 1.4,
+                  ),
                 ),
               if (address.isEmpty && neighborhood.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Text('동네 정보: $neighborhood', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                Text(
+                  '동네 정보: $neighborhood',
+                  style: const TextStyle(color: Colors.black54, fontSize: 12),
+                ),
               ],
               const SizedBox(height: 14),
               Row(
@@ -130,12 +159,12 @@ class GatheringDetailScreen extends StatelessWidget {
                     child: OutlinedButton.icon(
                       onPressed: hasDestination
                           ? () => _openInAppRoute(
-                                context,
-                                latitude: latitude,
-                                longitude: longitude,
-                                destinationName: destinationName,
-                                mode: RouteTravelMode.walking,
-                              )
+                              context,
+                              latitude: latitude,
+                              longitude: longitude,
+                              destinationName: destinationName,
+                              mode: RouteTravelMode.walking,
+                            )
                           : null,
                       icon: const Icon(Icons.directions_walk),
                       label: const Text('도보 길안내 시작'),
@@ -150,12 +179,12 @@ class GatheringDetailScreen extends StatelessWidget {
                     child: OutlinedButton.icon(
                       onPressed: hasDestination
                           ? () => _openInAppRoute(
-                                context,
-                                latitude: latitude,
-                                longitude: longitude,
-                                destinationName: destinationName,
-                                mode: RouteTravelMode.cycling,
-                              )
+                              context,
+                              latitude: latitude,
+                              longitude: longitude,
+                              destinationName: destinationName,
+                              mode: RouteTravelMode.cycling,
+                            )
                           : null,
                       icon: const Icon(Icons.directions_bike),
                       label: const Text('자전거 길안내 시작'),
@@ -170,7 +199,10 @@ class GatheringDetailScreen extends StatelessWidget {
               if (!hasDestination)
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
-                  child: Text('모임 좌표가 없어 길안내를 사용할 수 없습니다.', style: TextStyle(color: Colors.red, fontSize: 12)),
+                  child: Text(
+                    '모임 좌표가 없어 길안내를 사용할 수 없습니다.',
+                    style: TextStyle(color: Colors.red, fontSize: 12),
+                  ),
                 ),
             ],
           ),
@@ -240,12 +272,180 @@ class GatheringDetailScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _showReportDialog({
+    required BuildContext context,
+    required String meetingId,
+    required String targetUid,
+    required String targetName,
+  }) async {
+    const reasons = <String>[
+      '욕설 및 괴롭힘',
+      '스팸 및 광고',
+      '허위 모임 정보',
+      '사기 및 금전 요구',
+      '위협 및 안전 문제',
+      '기타 부적절한 행동',
+    ];
+    String selectedReason = reasons.first;
+    final detailController = TextEditingController();
+    bool submitting = false;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text('$targetName 신고하기'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('신고 사유를 선택해 주세요.'),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: selectedReason,
+                  items: reasons
+                      .map(
+                        (reason) => DropdownMenuItem(
+                          value: reason,
+                          child: Text(reason),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: submitting
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setDialogState(() => selectedReason = value);
+                          }
+                        },
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    labelText: '신고 유형',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: detailController,
+                  maxLines: 3,
+                  maxLength: 500,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    labelText: '상세 내용 (선택)',
+                    hintText: '신고 상황을 구체적으로 적어 주세요.',
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '같은 모임에서 같은 사용자를 한 번 신고할 수 있습니다. 신고 접수만으로 제재하지 않으며, 관리자가 사실로 인정한 사건만 제재 횟수에 반영됩니다.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.black54,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dialogContext),
+              child: const Text('취소'),
+            ),
+            ElevatedButton(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      setDialogState(() => submitting = true);
+                      try {
+                        final status = await ReportService().submitReport(
+                          meetingId: meetingId,
+                          reportedId: targetUid,
+                          category: selectedReason,
+                          description: detailController.text,
+                        );
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext, status);
+                        }
+                      } catch (error) {
+                        setDialogState(() => submitting = false);
+                        if (dialogContext.mounted) {
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            SnackBar(content: Text('신고 접수에 실패했습니다: $error')),
+                          );
+                        }
+                      }
+                    },
+              child: submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('신고 접수'),
+            ),
+          ],
+        ),
+      ),
+    );
+    detailController.dispose();
+
+    if (!context.mounted || result == null) return;
+
+    if (result == 'submitted' || result == 'alreadyReported') {
+      final isNewSubmission = result == 'submitted';
+      final openHistory = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(isNewSubmission ? '신고가 접수되었습니다.' : '이미 신고한 내역입니다.'),
+          content: Text(
+            isNewSubmission
+                ? '신고 내용이 접수되어 관리자 검토를 기다리고 있습니다.\n내 신고 내역에서 처리 상태를 확인할 수 있습니다.'
+                : '같은 모임에서 해당 사용자를 이미 신고했습니다. 기존 신고의 처리 상태를 확인할 수 있습니다.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('닫기'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              icon: const Icon(Icons.receipt_long),
+              label: const Text('내 신고 내역 확인'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      if (openHistory == true && context.mounted) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const MyReportsScreen()),
+        );
+      }
+      return;
+    }
+
+    final message = switch (result) {
+      'notMeetingMember' => '해당 모임의 참여자만 신고할 수 있습니다.',
+      'profileMissing' => '사용자 정보를 찾을 수 없어 신고하지 못했습니다.',
+      'meetingMissing' => '모임 정보를 찾을 수 없습니다.',
+      'selfReport' => '본인은 신고할 수 없습니다.',
+      _ => '신고 요청을 처리하지 못했습니다.',
+    };
+    _showSnackBar(context, message, Colors.orange);
+  }
+
   Future<void> _toggleParticipation({
     required BuildContext context,
     required DocumentReference<Map<String, dynamic>> meetingRef,
     required Map<String, dynamic> data,
-    required List participants,
     required bool isJoined,
+    required bool isWaitlisted,
   }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
@@ -259,91 +459,120 @@ class GatheringDetailScreen extends StatelessWidget {
       return;
     }
 
+    final waitlistService = MeetupWaitlistService();
     try {
+      if (isWaitlisted && !isJoined) {
+        final result = await waitlistService.cancelWaitlist(meetingRef.id);
+        if (!context.mounted) return;
+        if (result.status == 'waitlistCancelled') {
+          _showSnackBar(context, '대기 신청을 취소했습니다.', Colors.grey);
+        } else {
+          _showSnackBar(
+            context,
+            '대기 상태가 이미 변경되었습니다. 화면을 새로 확인해 주세요.',
+            Colors.orange,
+          );
+        }
+        return;
+      }
+
       if (isJoined) {
-        await FirebaseFirestore.instance.runTransaction((transaction) async {
-          final snapshot = await transaction.get(meetingRef);
-          if (!snapshot.exists) throw Exception('모임이 이미 삭제되었습니다.');
+        final result = await waitlistService.leaveMeeting(meetingRef.id);
+        if (!context.mounted) return;
 
-          final latest = snapshot.data() ?? <String, dynamic>{};
-          final latestParticipants = latest['participants'] is List
-              ? List<dynamic>.from(latest['participants'] as List)
-              : <dynamic>[];
-          if (!latestParticipants.contains(user.uid)) return;
-
-          final current = (latest['currentParticipants'] as num?)?.toInt() ??
-              latestParticipants.length;
-          transaction.update(meetingRef, {
-            'participants': FieldValue.arrayRemove([user.uid]),
-            'currentParticipants': current > 0 ? current - 1 : 0,
-          });
-        });
+        if (result.status == 'creatorCannotLeave') {
+          _showSnackBar(context, '모임 방장은 본인 모임에서 나갈 수 없습니다.', Colors.orange);
+          return;
+        }
+        if (result.status == 'notParticipating') {
+          _showSnackBar(
+            context,
+            '현재 참여 상태가 아닙니다. 화면을 새로 확인해 주세요.',
+            Colors.orange,
+          );
+          return;
+        }
+        if (result.status == 'missing') {
+          _showSnackBar(context, '이미 삭제된 모임입니다.', Colors.orange);
+          return;
+        }
+        if (result.status == 'waitlistCancelled') {
+          _showSnackBar(context, '대기 신청을 취소했습니다.', Colors.grey);
+          return;
+        }
+        if (result.status == 'promotedProfileMissing') {
+          _showSnackBar(
+            context,
+            '대기 1번 사용자의 프로필 정보를 찾을 수 없어 취소를 처리하지 못했습니다. 관리자에게 문의해 주세요.',
+            Colors.red,
+          );
+          return;
+        }
+        if (result.status == 'invalidWaitlist') {
+          _showSnackBar(
+            context,
+            '대기열 정보가 올바르지 않아 취소하지 못했습니다. 관리자에게 문의해 주세요.',
+            Colors.red,
+          );
+          return;
+        }
 
         try {
           await ChatService().leaveRoom(meetingRef.id);
         } catch (chatError) {
           debugPrint('[모임 나가기 - 채팅방 멤버 정리 실패] $chatError');
         }
-        _showSnackBar(context, '모임 참여를 취소했습니다.', Colors.grey);
+
+        if (result.status == 'leftAndPromoted') {
+          _showSnackBar(
+            context,
+            '모임 참여를 취소했습니다. 대기 1번 사용자가 자동으로 참여했습니다.',
+            Colors.green,
+          );
+        } else {
+          _showSnackBar(context, '모임 참여를 취소했습니다.', Colors.grey);
+        }
         return;
       }
 
-      final joinStatus = await FirebaseFirestore.instance.runTransaction<String>((transaction) async {
-        final snapshot = await transaction.get(meetingRef);
-        if (!snapshot.exists) return 'missing';
+      final result = await waitlistService.joinOrWaitlist(meetingRef.id);
+      if (!context.mounted) return;
 
-        final latest = snapshot.data() ?? <String, dynamic>{};
-        final latestParticipants = latest['participants'] is List
-            ? List<dynamic>.from(latest['participants'] as List)
-            : <dynamic>[];
-
-        if (latest['creatorId'] == user.uid || latestParticipants.contains(user.uid)) {
-          return 'already_joined';
-        }
-        final kicked = latest['kickedUsers'];
-        if (kicked is List && kicked.contains(user.uid)) return 'kicked';
-
-        DateTime? parseDate(dynamic value) {
-          if (value is Timestamp) return value.toDate();
-          if (value is DateTime) return value;
-          if (value is String) return DateTime.tryParse(value);
-          return null;
-        }
-
-        final now = DateTime.now();
-        final deadline = parseDate(latest['deadline']);
-        final expireAt = parseDate(latest['expireAt']);
-        if ((deadline != null && !deadline.isAfter(now)) ||
-            (expireAt != null && !expireAt.isAfter(now))) {
-          return 'expired';
-        }
-
-        final current = (latest['currentParticipants'] as num?)?.toInt() ??
-            latestParticipants.length;
-        final max = (latest['maxParticipants'] as num?)?.toInt() ?? 4;
-        if (current >= max) return 'full';
-
-        transaction.update(meetingRef, {
-          'participants': <dynamic>[...latestParticipants, user.uid],
-          'currentParticipants': current + 1,
-        });
-        return 'joined';
-      });
-
-      if (joinStatus == 'full') {
-        _showSnackBar(context, '모임 정원이 모두 찼습니다.', Colors.orange);
+      if (result.status == 'waitlisted' ||
+          result.status == 'alreadyWaitlisted') {
+        _showSnackBar(
+          context,
+          '대기 신청이 ${result.status == 'alreadyWaitlisted' ? '이미 되어 있습니다.' : '완료되었습니다.'} 현재 대기 순번은 ${result.position ?? 1}번입니다.',
+          Colors.orange,
+        );
         return;
       }
-      if (joinStatus == 'expired') {
-        _showSnackBar(context, '모임 마감 시간이 지나 참여할 수 없습니다.', Colors.orange);
+      if (result.status == 'expired') {
+        _showSnackBar(context, '모임 마감 시간이 지나 참여하거나 대기할 수 없습니다.', Colors.orange);
         return;
       }
-      if (joinStatus == 'missing') {
+      if (result.status == 'missing') {
         _showSnackBar(context, '이미 삭제된 모임입니다.', Colors.orange);
         return;
       }
-      if (joinStatus == 'kicked') {
-        _showSnackBar(context, '방장에 의해 내보내진 모임에는 다시 참여할 수 없습니다.', Colors.orange);
+      if (result.status == 'profileMissing') {
+        _showSnackBar(
+          context,
+          '회원 프로필 정보를 찾을 수 없어 참여할 수 없습니다. 다시 로그인해 주세요.',
+          Colors.red,
+        );
+        return;
+      }
+      if (result.status == 'restricted') {
+        _showSnackBar(
+          context,
+          '신고 누적으로 계정 이용이 제한되어 모임 참여 및 대기 신청을 할 수 없습니다. 관리자 검토를 기다려 주세요.',
+          Colors.red,
+        );
+        return;
+      }
+      if (result.status == 'alreadyJoined') {
+        _showSnackBar(context, '이미 참여한 모임입니다.', Colors.green);
         return;
       }
 
@@ -360,17 +589,7 @@ class GatheringDetailScreen extends StatelessWidget {
         debugPrint('[모임 채팅방 참여] $chatError');
       }
 
-      try {
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-          'meetingCount': FieldValue.increment(1),
-        }, SetOptions(merge: true));
-      } catch (profileError) {
-        debugPrint('[모임 참가 횟수 갱신 실패] $profileError');
-      }
-
-      if (joinStatus == 'already_joined') {
-        _showSnackBar(context, '이미 참여한 모임입니다.', Colors.green);
-      } else if (chatConnected) {
+      if (chatConnected) {
         _showSnackBar(
           context,
           '🎉 모임 참여가 완료되었습니다! 아래에서 도보·자전거 길안내를 선택하세요.',
@@ -383,9 +602,8 @@ class GatheringDetailScreen extends StatelessWidget {
           Colors.orange,
         );
       }
-      // 상세 화면은 닫지 않습니다. Firestore Stream이 참가 상태를 갱신하면
-      // 위쪽에 참여자 전용 주소와 도보/자전거 길안내 버튼이 표시됩니다.
     } catch (e) {
+      if (!context.mounted) return;
       _showSnackBar(context, '참여 처리 중 오류가 발생했습니다: $e', Colors.red);
     }
   }
@@ -396,7 +614,10 @@ class GatheringDetailScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('모임 상세 정보', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text(
+          '모임 상세 정보',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         backgroundColor: Colors.green,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -404,8 +625,11 @@ class GatheringDetailScreen extends StatelessWidget {
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: _meetingQuery().snapshots(),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting && meetupData == null) {
-            return const Center(child: CircularProgressIndicator(color: Colors.green));
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              meetupData == null) {
+            return const Center(
+              child: CircularProgressIndicator(color: Colors.green),
+            );
           }
 
           Map<String, dynamic> data = meetupData ?? <String, dynamic>{};
@@ -415,23 +639,42 @@ class GatheringDetailScreen extends StatelessWidget {
             data = doc.data();
             meetingRef = doc.reference;
           } else if (meetingId != null && meetingId!.isNotEmpty) {
-            meetingRef = FirebaseFirestore.instance.collection('meetings').doc(meetingId);
+            meetingRef = FirebaseFirestore.instance
+                .collection('meetings')
+                .doc(meetingId);
           }
 
           final participants = data['participants'] as List? ?? <dynamic>[];
+          final waitlist = data['waitlist'] is List
+              ? List<String>.from(data['waitlist'] as List)
+              : <String>[];
           final creatorId = (data['creatorId'] ?? '').toString();
-          final bool isJoined = currentUserUid != null &&
-              (participants.contains(currentUserUid) || creatorId == currentUserUid);
+          final bool isJoined =
+              currentUserUid != null &&
+              (participants.contains(currentUserUid) ||
+                  creatorId == currentUserUid);
+          final myWaitlistIndex = currentUserUid == null
+              ? -1
+              : waitlist.indexOf(currentUserUid);
+          final bool isWaitlisted = myWaitlistIndex >= 0;
+          final int currentParticipantCount =
+              (data['currentParticipants'] as num?)?.toInt() ??
+              participants.length;
+          final int maxParticipantCount =
+              (data['maxParticipants'] as num?)?.toInt() ?? 4;
 
           final double destinationLat = _readCoordinate(data['lat']);
           final double destinationLng = _readCoordinate(data['lng']);
-          final bool hasDestination = destinationLat != 0 && destinationLng != 0;
+          final bool hasDestination =
+              destinationLat != 0 && destinationLng != 0;
           final String neighborhood =
               (data['dong'] ?? data['region'] ?? gathering.location).toString();
 
           final bool isSafeZone = data['isSafeZone'] == true;
-          final String safeZoneName = (data['safeZoneName'] ?? '안심지킴이집').toString();
-          final int safeZoneDistance = (data['safeZoneDistance'] as num?)?.toInt() ?? 0;
+          final String safeZoneName = (data['safeZoneName'] ?? '안심지킴이집')
+              .toString();
+          final int safeZoneDistance =
+              (data['safeZoneDistance'] as num?)?.toInt() ?? 0;
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -440,16 +683,26 @@ class GatheringDetailScreen extends StatelessWidget {
               children: [
                 Text(
                   gathering.title,
-                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    const Icon(Icons.access_time, size: 20, color: Colors.orange),
+                    const Icon(
+                      Icons.access_time,
+                      size: 20,
+                      color: Colors.orange,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       '모임 시간: ${gathering.date}',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
@@ -482,15 +735,24 @@ class GatheringDetailScreen extends StatelessWidget {
                 if (isSafeZone) ...[
                   const SizedBox(height: 16),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.blue[50],
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.blueAccent.withOpacity(0.3)),
+                      border: Border.all(
+                        color: Colors.blueAccent.withOpacity(0.3),
+                      ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.security, color: Colors.blueAccent, size: 28),
+                        const Icon(
+                          Icons.security,
+                          color: Colors.blueAccent,
+                          size: 28,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -498,10 +760,16 @@ class GatheringDetailScreen extends StatelessWidget {
                             children: [
                               const Text(
                                 '인근 안심지킴이집 확인',
-                                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueAccent, fontSize: 13),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.blueAccent,
+                                  fontSize: 13,
+                                ),
                               ),
                               const SizedBox(height: 4),
-                              Text('반경 ${safeZoneDistance}m 내에 $safeZoneName 위치'),
+                              Text(
+                                '반경 ${safeZoneDistance}m 내에 $safeZoneName 위치',
+                              ),
                             ],
                           ),
                         ),
@@ -527,7 +795,10 @@ class GatheringDetailScreen extends StatelessWidget {
                 const SizedBox(height: 20),
                 const Divider(thickness: 1.5),
                 const SizedBox(height: 10),
-                const Text('모임 설명', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const Text(
+                  '모임 설명',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 12),
                 Container(
                   width: double.infinity,
@@ -536,7 +807,10 @@ class GatheringDetailScreen extends StatelessWidget {
                     color: Colors.grey[100],
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(gathering.description, style: const TextStyle(fontSize: 16, height: 1.5)),
+                  child: Text(
+                    gathering.description,
+                    style: const TextStyle(fontSize: 16, height: 1.5),
+                  ),
                 ),
 
                 AiMatchingCard(
@@ -545,13 +819,19 @@ class GatheringDetailScreen extends StatelessWidget {
                 ),
 
                 const SizedBox(height: 10),
-                const Text('참여자 프로필', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const Text(
+                  '참여자 프로필',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 12),
                 if (participants.isEmpty)
                   const Center(
                     child: Padding(
                       padding: EdgeInsets.all(16),
-                      child: Text('아직 참여자가 없습니다.', style: TextStyle(color: Colors.grey)),
+                      child: Text(
+                        '아직 참여자가 없습니다.',
+                        style: TextStyle(color: Colors.grey),
+                      ),
                     ),
                   )
                 else
@@ -562,44 +842,72 @@ class GatheringDetailScreen extends StatelessWidget {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final uid = participants[index].toString();
-                      return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                        future: FirebaseFirestore.instance.collection('users').doc(uid).get(),
+                      return FutureBuilder<
+                        DocumentSnapshot<Map<String, dynamic>>
+                      >(
+                        future: FirebaseFirestore.instance
+                            .collection('users')
+                            .doc(uid)
+                            .get(),
                         builder: (context, userSnapshot) {
                           if (!userSnapshot.hasData) {
-                            return const ListTile(title: Text('유저 정보 불러오는 중...'));
+                            return const ListTile(
+                              title: Text('유저 정보 불러오는 중...'),
+                            );
                           }
                           final userData = userSnapshot.data!.data();
-                          if (userData == null) return const ListTile(title: Text('알 수 없는 유저'));
+                          if (userData == null)
+                            return const ListTile(title: Text('알 수 없는 유저'));
 
-                          final nickname = (userData['displayName'] ?? '이름 없음').toString();
-                          final ageGroup = (userData['ageGroup'] ?? '비공개').toString();
-                          final gender = (userData['gender'] ?? '비공개').toString();
+                          final nickname = (userData['displayName'] ?? '이름 없음')
+                              .toString();
+                          final ageGroup = (userData['ageGroup'] ?? '비공개')
+                              .toString();
+                          final gender = (userData['gender'] ?? '비공개')
+                              .toString();
                           final mbti = (userData['mbti'] ?? '비공개').toString();
                           final mannerVolt = userData['mannerVolt'] ?? 0;
-                          final meetingCount = (userData['meetingCount'] as num?)?.toInt() ?? 0;
+                          final meetingCount =
+                              (userData['meetingCount'] as num?)?.toInt() ?? 0;
 
                           return ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: CircleAvatar(
                               backgroundColor: Colors.green[50],
-                              child: const Icon(Icons.person, color: Colors.green),
+                              child: const Icon(
+                                Icons.person,
+                                color: Colors.green,
+                              ),
                             ),
                             title: Row(
                               children: [
                                 Flexible(
-                                  child: Text(nickname, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  child: Text(
+                                    nickname,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                 ),
                                 if (meetingCount <= 3) ...[
                                   const SizedBox(width: 6),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: Colors.green[100],
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
                                       '🌱 동네 뉴비',
-                                      style: TextStyle(fontSize: 10, color: Colors.green[800], fontWeight: FontWeight.bold),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: Colors.green[800],
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -615,6 +923,23 @@ class GatheringDetailScreen extends StatelessWidget {
                                 _buildBadge('⚡ $mannerVolt V', Colors.orange),
                               ],
                             ),
+                            trailing: isJoined && currentUserUid != uid
+                                ? IconButton(
+                                    tooltip: '이 사용자 신고',
+                                    icon: const Icon(
+                                      Icons.flag_outlined,
+                                      color: Colors.redAccent,
+                                    ),
+                                    onPressed: meetingRef == null
+                                        ? null
+                                        : () => _showReportDialog(
+                                            context: context,
+                                            meetingId: meetingRef!.id,
+                                            targetUid: uid,
+                                            targetName: nickname,
+                                          ),
+                                  )
+                                : null,
                           );
                         },
                       );
@@ -628,11 +953,46 @@ class GatheringDetailScreen extends StatelessWidget {
                     const Icon(Icons.people_alt, color: Colors.green),
                     const SizedBox(width: 8),
                     Text(
-                      '현재 ${participants.length}명이 모였습니다!',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.green),
+                      '현재 $currentParticipantCount명이 모였습니다!',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.green,
+                      ),
                     ),
                   ],
                 ),
+                if (waitlist.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.orange.shade200),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '대기 신청 ${waitlist.length}명',
+                          style: TextStyle(
+                            color: Colors.orange.shade900,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (isWaitlisted) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '현재 내 대기 순번은 ${myWaitlistIndex + 1}번입니다.',
+                            style: TextStyle(color: Colors.orange.shade900),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 if (meetingRef != null && creatorId == currentUserUid)
                   const SizedBox.shrink()
@@ -641,21 +1001,42 @@ class GatheringDetailScreen extends StatelessWidget {
                     onPressed: currentUserUid == null
                         ? null
                         : () => _toggleParticipation(
-                              context: context,
-                              meetingRef: meetingRef!,
-                              data: data,
-                              participants: participants,
-                              isJoined: isJoined,
-                            ),
+                            context: context,
+                            meetingRef: meetingRef!,
+                            data: data,
+                            isJoined: isJoined,
+                            isWaitlisted: isWaitlisted,
+                          ),
                     style: ElevatedButton.styleFrom(
                       minimumSize: const Size(double.infinity, 55),
-                      backgroundColor: isJoined ? Colors.grey[400] : Colors.green,
+                      backgroundColor: isJoined
+                          ? Colors.grey[400]
+                          : (isWaitlisted
+                                ? Colors.orange
+                                : (maxParticipantCount > 0 &&
+                                          currentParticipantCount >=
+                                              maxParticipantCount
+                                      ? Colors.deepOrange
+                                      : Colors.green)),
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
                     ),
                     child: Text(
-                      isJoined ? '참여 취소하기' : '⚡ 이 번개 참여하기',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      isJoined
+                          ? '참여 취소하기'
+                          : (isWaitlisted
+                                ? '대기 취소하기 (현재 ${myWaitlistIndex + 1}번)'
+                                : (maxParticipantCount > 0 &&
+                                          currentParticipantCount >=
+                                              maxParticipantCount
+                                      ? '대기 신청하기'
+                                      : '⚡ 이 번개 참여하기')),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   )
                 else
@@ -683,7 +1064,11 @@ class GatheringDetailScreen extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color[700]),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+          color: color[700],
+        ),
       ),
     );
   }
@@ -763,7 +1148,8 @@ class _AiMatchingCardState extends State<AiMatchingCard> {
         ),
       );
 
-      final prompt = '''
+      final prompt =
+          '''
 너는 동네 모임을 추천하는 친근한 AI 매칭 도우미야.
 사용자 MBTI: $mbtiForPrompt
 참여하려는 모임 제목: ${widget.meetingTitle}
@@ -783,18 +1169,14 @@ MBTI가 미설정이면 MBTI를 임의로 추측하지 말고 모임 제목과 �
 
       final responseText = response.text?.trim() ?? '';
       if (responseText.isEmpty) {
-        throw const FormatException(
-          'Gemini에서 빈 응답을 받았습니다. 잠시 후 다시 시도해 주세요.',
-        );
+        throw const FormatException('Gemini에서 빈 응답을 받았습니다. 잠시 후 다시 시도해 주세요.');
       }
 
       // JSON 앞뒤에 불필요한 문장이 포함되어도 JSON 객체만 추출
       final jsonStart = responseText.indexOf('{');
       final jsonEnd = responseText.lastIndexOf('}');
       if (jsonStart < 0 || jsonEnd <= jsonStart) {
-        throw const FormatException(
-          'AI 응답에서 결과 데이터를 찾지 못했습니다. 다시 시도해 주세요.',
-        );
+        throw const FormatException('AI 응답에서 결과 데이터를 찾지 못했습니다. 다시 시도해 주세요.');
       }
 
       final jsonText = responseText.substring(jsonStart, jsonEnd + 1);
@@ -810,9 +1192,7 @@ MBTI가 미설정이면 MBTI를 임의로 추측하지 말고 모임 제목과 �
       final generatedReason = (decoded['reason'] ?? '').toString().trim();
 
       if (parsedScore == null || generatedReason.isEmpty) {
-        throw const FormatException(
-          'AI 분석 결과에 점수 또는 설명이 누락되었습니다. 다시 시도해 주세요.',
-        );
+        throw const FormatException('AI 분석 결과에 점수 또는 설명이 누락되었습니다. 다시 시도해 주세요.');
       }
 
       if (!mounted) return;
@@ -883,11 +1263,7 @@ MBTI가 미설정이면 MBTI를 임의로 추측하지 말고 모임 제목과 �
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.purple.withOpacity(0.2)),
         boxShadow: const [
-          BoxShadow(
-            color: Colors.black12,
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
+          BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3)),
         ],
       ),
       child: _isLoading
@@ -915,105 +1291,105 @@ MBTI가 미설정이면 MBTI를 임의로 추측하지 말고 모임 제목과 �
               ],
             )
           : _errorMessage.isNotEmpty
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
                   children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.error_outline, color: Colors.red),
-                        SizedBox(width: 8),
-                        Text(
-                          'AI 스마트 매칭',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: Colors.black87,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
+                    Icon(Icons.error_outline, color: Colors.red),
+                    SizedBox(width: 8),
                     Text(
-                      _errorMessage,
-                      style: const TextStyle(
-                        color: Colors.red,
-                        fontSize: 13,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: OutlinedButton.icon(
-                        onPressed: _analyzeMatch,
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('다시 분석하기'),
-                      ),
-                    ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.auto_awesome, color: Colors.purple),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'AI 스마트 매칭',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: Colors.black87,
-                          ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _score >= 80
-                                ? Colors.green
-                                : (_score >= 50 ? Colors.orange : Colors.red),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '$_score점',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _reason,
-                      style: const TextStyle(
-                        fontSize: 14,
+                      'AI 스마트 매칭',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
                         color: Colors.black87,
-                        height: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      '※ MBTI 및 모임 정보를 바탕으로 한 참고용 추천입니다.',
-                      style: TextStyle(fontSize: 11, color: Colors.black45),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: _analyzeMatch,
-                        icon: const Icon(Icons.refresh, size: 16),
-                        label: const Text('다시 분석'),
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Text(
+                  _errorMessage,
+                  style: const TextStyle(
+                    color: Colors.red,
+                    fontSize: 13,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed: _analyzeMatch,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('다시 분석하기'),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.auto_awesome, color: Colors.purple),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'AI 스마트 매칭',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _score >= 80
+                            ? Colors.green
+                            : (_score >= 50 ? Colors.orange : Colors.red),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '$_score점',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _reason,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: Colors.black87,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  '※ MBTI 및 모임 정보를 바탕으로 한 참고용 추천입니다.',
+                  style: TextStyle(fontSize: 11, color: Colors.black45),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _analyzeMatch,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('다시 분석'),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

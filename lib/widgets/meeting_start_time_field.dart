@@ -1,65 +1,156 @@
 import 'package:flutter/material.dart';
 
-/// 모집 마감과 별도로 저장하는 실제 모임 시작 일시.
+/// 오늘 모임의 시작 시간 또는 참여 신청 마감 시간을 고르는 시간 전용 입력 위젯입니다.
+/// 날짜 선택은 제공하지 않고, 선택한 날짜는 내부적으로 오늘로 설정합니다.
 class MeetingStartTimeField extends StatefulWidget {
   final ValueChanged<DateTime> onChanged;
+  final String title;
+  final String emptyText;
+  final String description;
+  final String pickerHelpText;
+  final String selectedSuffix;
+  final Color accentColor;
+  final IconData icon;
+  final int minimumMinutesAhead;
 
-  const MeetingStartTimeField({super.key, required this.onChanged});
+  const MeetingStartTimeField({
+    super.key,
+    required this.onChanged,
+    this.title = '모임 시작 시간',
+    this.emptyText = '시작 시간 선택하기',
+    this.description = '오늘 이 시간에 모임을 시작해요.',
+    this.pickerHelpText = '오늘 모임이 시작될 시간을 선택해주세요',
+    this.selectedSuffix = '시작',
+    this.accentColor = Colors.green,
+    this.icon = Icons.schedule,
+    this.minimumMinutesAhead = 2,
+  });
 
   @override
   State<MeetingStartTimeField> createState() => _MeetingStartTimeFieldState();
 }
 
 class _MeetingStartTimeFieldState extends State<MeetingStartTimeField> {
-  DateTime? _value;
+  DateTime? _selectedDateTime;
 
-  Future<void> _pick() async {
+  TimeOfDay _getInitialTime() {
     final now = DateTime.now();
-    final date = await showDatePicker(
+    var suggested = now.add(const Duration(minutes: 30));
+
+    // 날짜 선택을 제공하지 않으므로, 자정 직전에는 오늘의 마지막 시간으로 안내합니다.
+    if (suggested.year != now.year ||
+        suggested.month != now.month ||
+        suggested.day != now.day) {
+      suggested = DateTime(now.year, now.month, now.day, 23, 59);
+    }
+
+    return TimeOfDay.fromDateTime(suggested);
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
       context: context,
-      initialDate: _value ?? now,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: now.add(const Duration(days: 365)),
+      initialTime: _selectedDateTime == null
+          ? _getInitialTime()
+          : TimeOfDay.fromDateTime(_selectedDateTime!),
+      helpText: widget.pickerHelpText,
+      cancelText: '취소',
+      confirmText: '시간 선택',
     );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: _value == null
-          ? TimeOfDay.fromDateTime(now.add(const Duration(hours: 1)))
-          : TimeOfDay.fromDateTime(_value!),
+
+    if (picked == null || !mounted) return;
+
+    final now = DateTime.now();
+    final selected = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      picked.hour,
+      picked.minute,
     );
-    if (time == null || !mounted) return;
-    final value = DateTime(
-      date.year,
-      date.month,
-      date.day,
-      time.hour,
-      time.minute,
+    final minimumAllowedTime = DateTime.now().add(
+      Duration(minutes: widget.minimumMinutesAhead),
     );
-    if (!value.isAfter(DateTime.now())) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('모임 시작은 현재보다 이후로 선택해주세요.')));
+
+    // 모임은 오늘 안에 시작하고 마감하는 일정으로 처리합니다.
+    if (!selected.isAfter(minimumAllowedTime)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '현재보다 ${widget.minimumMinutesAhead}분 이상 뒤의 오늘 시간으로 선택해주세요.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
       return;
     }
-    setState(() => _value = value);
-    widget.onChanged(value);
+
+    setState(() => _selectedDateTime = selected);
+    widget.onChanged(selected);
   }
 
   @override
   Widget build(BuildContext context) {
-    final value = _value;
-    final label = value == null
-        ? '모임 날짜·시작 시간 선택 (필수)'
-        : '${value.year}.${value.month.toString().padLeft(2, '0')}.'
-              '${value.day.toString().padLeft(2, '0')} '
-              '${TimeOfDay.fromDateTime(value).format(context)}';
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(label),
-      subtitle: const Text('모집 마감과 별개입니다. 시작 30분 전에 알림을 보내요.'),
-      trailing: const Icon(Icons.access_time),
-      onTap: _pick,
+    final timeText = _selectedDateTime == null
+        ? widget.emptyText
+        : '오늘 ${TimeOfDay.fromDateTime(_selectedDateTime!).format(context)} ${widget.selectedSuffix}';
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+        color: widget.accentColor.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: widget.accentColor.withOpacity(0.30)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _pickTime,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
+            children: [
+              Icon(widget.icon, color: widget.accentColor, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      timeText,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: _selectedDateTime == null
+                            ? widget.accentColor
+                            : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      widget.description,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.access_time, color: widget.accentColor),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

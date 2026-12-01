@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../services/chat_service.dart';
+import '../services/meetup_waitlist_service.dart';
 import 'chat_room_screen.dart';
 
 class ChatListScreen extends StatefulWidget {
@@ -17,6 +18,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
   final ChatService _chatService = ChatService();
   late Stream<QuerySnapshot<Map<String, dynamic>>> _roomsStream;
   StreamSubscription<User?>? _authSubscription;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _myMeetingsSubscription;
+  bool _repairRequestedAgain = false;
   String? _currentUid;
   bool _isRepairing = false;
 
@@ -32,6 +35,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen(
       _handleAuthChanged,
     );
+    if (_currentUid != null) _watchMyMeetings(_currentUid!);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _repairMissingRooms();
@@ -42,6 +46,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
     final nextUid = user?.uid;
     if (nextUid == _currentUid || !mounted) return;
 
+    _myMeetingsSubscription?.cancel();
+    _repairRequestedAgain = false;
     setState(() {
       _currentUid = nextUid;
       _roomsStream = nextUid == null
@@ -51,15 +57,45 @@ class _ChatListScreenState extends State<ChatListScreen> {
     });
 
     if (nextUid != null) {
+      _watchMyMeetings(nextUid);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _repairMissingRooms();
+        _requestRoomRepair();
       });
     }
+  }
+
+  /// 참여자 배열에 현재 UID가 새로 들어오면 채팅방 멤버도 자동 동기화합니다.
+  /// 대기 순번으로 승격된 계정도 채팅 목록을 열어 둔 상태에서 반영됩니다.
+  void _watchMyMeetings(String uid) {
+    _myMeetingsSubscription?.cancel();
+    _myMeetingsSubscription = FirebaseFirestore.instance
+        .collection('meetings')
+        .where('participants', arrayContains: uid)
+        .snapshots()
+        .listen(
+          (_) {
+            if (!mounted || _currentUid != uid) return;
+            _requestRoomRepair();
+          },
+          onError: (error) {
+            debugPrint('[내 모임 변경 감지 오류] $error');
+          },
+        );
+  }
+
+  void _requestRoomRepair() {
+    if (!mounted) return;
+    if (_isRepairing) {
+      _repairRequestedAgain = true;
+      return;
+    }
+    _repairMissingRooms();
   }
 
   @override
   void dispose() {
     _authSubscription?.cancel();
+    _myMeetingsSubscription?.cancel();
     super.dispose();
   }
 
@@ -83,7 +119,14 @@ class _ChatListScreenState extends State<ChatListScreen> {
         );
       }
     } finally {
-      if (mounted && _currentUid == uid) setState(() => _isRepairing = false);
+      if (mounted && _currentUid == uid) {
+        final shouldRepairAgain = _repairRequestedAgain;
+        _repairRequestedAgain = false;
+        setState(() => _isRepairing = false);
+        if (shouldRepairAgain) {
+          _requestRoomRepair();
+        }
+      }
     }
   }
 
@@ -102,43 +145,34 @@ class _ChatListScreenState extends State<ChatListScreen> {
     if (uid == null) return;
 
     try {
-      final meetingRef = FirebaseFirestore.instance
-          .collection('meetings')
-          .doc(roomId);
-
-      // 먼저 모임 참가자 정보에서 본인을 제거합니다.
-      // 이후 채팅방 멤버에서도 제거하여 다음 동기화 때 다시 추가되지 않게 합니다.
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final meetingSnapshot = await transaction.get(meetingRef);
-        if (!meetingSnapshot.exists) return;
-
-        final data = meetingSnapshot.data() ?? <String, dynamic>{};
-        final participants = List<String>.from(data['participants'] ?? []);
-        if (!participants.contains(uid)) return;
-
-        final currentCount =
-            (data['currentParticipants'] as num?)?.toInt() ??
-            participants.length;
-
-        transaction.update(meetingRef, {
-          'participants': FieldValue.arrayRemove([uid]),
-          'currentParticipants': currentCount > 0 ? currentCount - 1 : 0,
-        });
-      });
-
+      final result = await MeetupWaitlistService().leaveMeeting(roomId);
+      if (result.status == 'promotedProfileMissing' ||
+          result.status == 'invalidWaitlist') {
+        throw StateError('대기자를 자동 참여자로 변경하지 못했습니다. ${result.status}');
+      }
+      if (result.status == 'creatorCannotLeave') {
+        throw StateError('모임 방장은 모임에서 나갈 수 없습니다. 모임을 삭제하려면 내 정보에서 모임 삭제를 이용해 주세요.');
+      }
       await _chatService.leaveRoom(roomId);
 
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('채팅방과 모임에서 정상적으로 나갔습니다.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.status == 'leftAndPromoted'
+                  ? '모임에서 나갔습니다. 대기 1번 사용자가 자동으로 참여했습니다.'
+                  : '채팅방과 모임에서 정상적으로 나갔습니다.',
+            ),
+            backgroundColor: Colors.green,
+          ),
+        );
       }
     } catch (error) {
       debugPrint('[채팅방 나가기 오류] $error');
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('나가기 처리 중 오류가 발생했습니다: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('나가기 처리 중 오류가 발생했습니다: $error')),
+        );
       }
     }
   }

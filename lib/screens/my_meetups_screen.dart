@@ -324,47 +324,20 @@ class _MyMeetupsScreenState extends State<MyMeetupsScreen> {
     User user,
     String currentNickname,
   ) async {
-    final controller = TextEditingController(text: currentNickname);
-
+    // TextEditingController는 다이얼로그 위젯이 직접 소유하고 해제합니다.
+    // showDialog가 반환되는 즉시 바깥에서 dispose하면 Android 키보드의
+    // 포커스 정리 알림이 늦게 도착했을 때 이미 해제된 컨트롤러를 참조할 수 있습니다.
     final newNickname = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('닉네임 변경'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 12,
-          decoration: const InputDecoration(
-            labelText: '새 닉네임',
-            hintText: '닉네임을 입력하세요',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('취소', style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.green,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('저장'),
-          ),
-        ],
+      builder: (_) => _NicknameEditDialog(
+        initialNickname: currentNickname,
       ),
     );
 
-    controller.dispose();
-    if (newNickname == null) return;
+    if (!mounted || newNickname == null) return;
 
     final trimmedNickname = newNickname.trim();
     if (trimmedNickname.isEmpty) {
-      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('닉네임을 입력해주세요.')));
@@ -1136,6 +1109,75 @@ class _MyMeetupsScreenState extends State<MyMeetupsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+// 닉네임 입력 다이얼로그가 TextEditingController의 생명주기를 직접 관리합니다.
+class _NicknameEditDialog extends StatefulWidget {
+  final String initialNickname;
+
+  const _NicknameEditDialog({required this.initialNickname});
+
+  @override
+  State<_NicknameEditDialog> createState() => _NicknameEditDialogState();
+}
+
+class _NicknameEditDialogState extends State<_NicknameEditDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialNickname);
+  }
+
+  void _closeDialog({bool save = false}) {
+    final result = save ? _controller.text.trim() : null;
+
+    // 키보드 포커스를 먼저 해제한 다음 다이얼로그를 닫습니다.
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop(result);
+  }
+
+  @override
+  void dispose() {
+    // 이 State가 소유하므로 TextField 위젯이 제거되는 생명주기에 맞춰 해제됩니다.
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text('닉네임 변경'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 12,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _closeDialog(save: true),
+        decoration: const InputDecoration(
+          labelText: '새 닉네임',
+          hintText: '닉네임을 입력하세요',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _closeDialog,
+          child: const Text('취소', style: TextStyle(color: Colors.grey)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.green,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => _closeDialog(save: true),
+          child: const Text('저장'),
+        ),
+      ],
     );
   }
 }

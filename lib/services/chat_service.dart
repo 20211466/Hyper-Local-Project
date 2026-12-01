@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'moderation_policy.dart';
+
 /// 모임(meetings)과 채팅방(chatRooms)을 같은 meetingId로 연결하는 서비스입니다.
 /// 채팅방의 멤버 정보는 항상 meetings 문서의 실제 participants를 기준으로 확인합니다.
 class ChatService {
@@ -270,6 +272,20 @@ class ChatService {
     final messageRef = roomRef.collection('messages').doc();
 
     await _firestore.runTransaction((transaction) async {
+      final userSnapshot = await transaction.get(
+        _firestore.collection('users').doc(user.uid),
+      );
+      final userData = userSnapshot.data() ?? <String, dynamic>{};
+      if (ModerationPolicy.isRestricted(userData)) {
+        final until = ModerationPolicy.restrictionUntil(userData);
+        final message = userData['permanentRestriction'] == true
+            ? '운영 정책 위반 누적으로 계정 이용이 영구 제한되어 채팅 메시지를 보낼 수 없습니다.'
+            : (until == null
+                ? '운영 정책 위반으로 계정 이용이 제한되어 채팅 메시지를 보낼 수 없습니다.'
+                : '운영 정책 위반으로 ${until.year}년 ${until.month}월 ${until.day}일까지 채팅 메시지를 보낼 수 없습니다.');
+        throw StateError(message);
+      }
+
       final roomSnapshot = await transaction.get(roomRef);
       if (!roomSnapshot.exists) {
         throw StateError('채팅방 문서가 없습니다. 모임에 다시 참여한 뒤 채팅 탭을 새로고침해 주세요.');

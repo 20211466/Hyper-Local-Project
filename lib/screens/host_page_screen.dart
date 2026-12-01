@@ -45,9 +45,9 @@ String _formatDateTime(DateTime value) {
 }
 
 void _showSnack(BuildContext context, String message, {Color? color}) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(message), backgroundColor: color),
-  );
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message), backgroundColor: color));
 }
 
 String _friendlyError(Object error) {
@@ -96,11 +96,15 @@ class HostPageScreen extends StatelessWidget {
 
             final docs = snapshot.data!.docs.toList()
               ..sort((a, b) {
-                final aDate = _readDate(a.data()['createdAt']) ?? DateTime(2000);
-                final bDate = _readDate(b.data()['createdAt']) ?? DateTime(2000);
+                final aDate =
+                    _readDate(a.data()['createdAt']) ?? DateTime(2000);
+                final bDate =
+                    _readDate(b.data()['createdAt']) ?? DateTime(2000);
                 return bDate.compareTo(aDate);
               });
-            final active = docs.where((d) => !_isMeetingEnded(d.data())).toList();
+            final active = docs
+                .where((d) => !_isMeetingEnded(d.data()))
+                .toList();
             final ended = docs.where((d) => _isMeetingEnded(d.data())).toList();
             final totalGuests = docs.fold<int>(
               0,
@@ -163,7 +167,10 @@ class _HostSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance.collection('users').doc(uid).snapshots(),
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .snapshots(),
       builder: (context, snapshot) {
         final userData = snapshot.data?.data() ?? <String, dynamic>{};
         final nickname = (userData['displayName'] ?? '호스트').toString();
@@ -367,36 +374,16 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
   }
 
   // ───────────────────────── 공지 보내기 ─────────────────────────
+
   Future<void> _sendNotice() async {
-    final controller = TextEditingController();
     final text = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('참여자에게 공지 보내기'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 4,
-          maxLength: 300,
-          decoration: const InputDecoration(
-            hintText: '예) 10분 늦어요! 입구 앞에서 만나요.',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('취소'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('보내기'),
-          ),
-        ],
-      ),
+      builder: (dialogContext) => const _HostNoticeDialog(),
     );
-    controller.dispose();
+
     final trimmed = text?.trim() ?? '';
+
+    // 취소하거나 내용을 입력하지 않았다면 아무 작업도 하지 않습니다.
     if (trimmed.isEmpty || !mounted) return;
 
     await _run(() async {
@@ -405,6 +392,7 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
         text: '📢 [방장 공지] $trimmed',
         type: 'notice',
       );
+
       if (mounted) {
         _showSnack(context, '채팅방에 공지를 보냈습니다.', color: Colors.green);
       }
@@ -429,7 +417,8 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
             ? List<dynamic>.from(latest['participants'] as List)
             : <dynamic>[];
         if (!participants.contains(targetUid)) return;
-        final current = (latest['currentParticipants'] as num?)?.toInt() ??
+        final current =
+            (latest['currentParticipants'] as num?)?.toInt() ??
             participants.length;
         transaction.update(_meetingRef, {
           'participants': FieldValue.arrayRemove([targetUid]),
@@ -450,11 +439,7 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
 
   // ───────────────────────── 조기 마감 / 삭제 ─────────────────────────
   Future<void> _closeEarly() async {
-    final ok = await _confirm(
-      '모임을 지금 마감할까요?',
-      '신규 참여자 모집이 즉시 종료됩니다.',
-      '조기 마감',
-    );
+    final ok = await _confirm('모임을 지금 마감할까요?', '신규 참여자 모집이 즉시 종료됩니다.', '조기 마감');
     if (!ok || !mounted) return;
 
     await _run(() async {
@@ -472,11 +457,7 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
   }
 
   Future<void> _deleteMeeting() async {
-    final ok = await _confirm(
-      '모임을 삭제할까요?',
-      '모임이 완전히 삭제되며 되돌릴 수 없습니다.',
-      '삭제',
-    );
+    final ok = await _confirm('모임을 삭제할까요?', '모임이 완전히 삭제되며 되돌릴 수 없습니다.', '삭제');
     if (!ok || !mounted) return;
 
     await _run(() async {
@@ -497,7 +478,10 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('모임 관리', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text(
+          '모임 관리',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         bottom: _busy
             ? const PreferredSize(
                 preferredSize: Size.fromHeight(3),
@@ -527,7 +511,8 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
           final ended = _isMeetingEnded(data);
           final guests = _guestIds(data);
           final current =
-              (data['currentParticipants'] as num?)?.toInt() ?? guests.length + 1;
+              (data['currentParticipants'] as num?)?.toInt() ??
+              guests.length + 1;
           final max = (data['maxParticipants'] as num?)?.toInt() ?? 0;
           final startsAt = _readDate(data['startsAt']);
           final deadline = _readDate(data['deadline']);
@@ -629,7 +614,10 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: ended ? Colors.grey.shade300 : Colors.green.shade100,
                   borderRadius: BorderRadius.circular(20),
@@ -662,7 +650,10 @@ class _HostMeetingManageScreenState extends State<HostMeetingManageScreen> {
           if (startsAt != null)
             _infoRow(Icons.event, '시작 ${_formatDateTime(startsAt)}'),
           if (deadline != null && !ended)
-            _infoRow(Icons.timer_outlined, '모집 마감 ${_formatDateTime(deadline)}'),
+            _infoRow(
+              Icons.timer_outlined,
+              '모집 마감 ${_formatDateTime(deadline)}',
+            ),
         ],
       ),
     );
@@ -738,7 +729,9 @@ class _ParticipantRow extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           leading: CircleAvatar(
             backgroundColor: Colors.green.shade50,
-            backgroundImage: photoUrl.isNotEmpty ? NetworkImage(photoUrl) : null,
+            backgroundImage: photoUrl.isNotEmpty
+                ? NetworkImage(photoUrl)
+                : null,
             child: photoUrl.isEmpty
                 ? const Icon(Icons.person, color: Colors.green)
                 : null,
@@ -792,7 +785,8 @@ class _EditMeetingSheetState extends State<_EditMeetingSheet> {
     final participants = data['participants'] is List
         ? (data['participants'] as List).length
         : 1;
-    final current = (data['currentParticipants'] as num?)?.toInt() ?? participants;
+    final current =
+        (data['currentParticipants'] as num?)?.toInt() ?? participants;
     // 현재 인원보다 정원을 줄일 수는 없습니다.
     _minParticipants = current < 2 ? 2 : current;
     final max = (data['maxParticipants'] as num?)?.toInt() ?? 4;
@@ -809,7 +803,9 @@ class _EditMeetingSheetState extends State<_EditMeetingSheet> {
 
   Future<void> _pickStartsAt() async {
     final now = DateTime.now();
-    final initial = _startsAt != null && _startsAt!.isAfter(now) ? _startsAt! : now;
+    final initial = _startsAt != null && _startsAt!.isAfter(now)
+        ? _startsAt!
+        : now;
     final date = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -825,7 +821,13 @@ class _EditMeetingSheetState extends State<_EditMeetingSheet> {
     );
     if (time == null || !mounted) return;
     setState(() {
-      _startsAt = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      _startsAt = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
     });
   }
 
@@ -857,7 +859,9 @@ class _EditMeetingSheetState extends State<_EditMeetingSheet> {
       }
       result['startsAt'] = Timestamp.fromDate(startsAt);
       // 모임 생성 시와 같은 규칙: 시작 3일 뒤 만료.
-      result['expireAt'] = Timestamp.fromDate(startsAt.add(const Duration(days: 3)));
+      result['expireAt'] = Timestamp.fromDate(
+        startsAt.add(const Duration(days: 3)),
+      );
     }
 
     Navigator.pop(context, result);
@@ -960,11 +964,71 @@ class _EditMeetingSheetState extends State<_EditMeetingSheet> {
                 foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(48),
               ),
-              child: const Text('저장', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text(
+                '저장',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 방장 공지 입력 다이얼로그
+/// TextEditingController의 생성과 해제를 다이얼로그 자체에서 관리합니다.
+class _HostNoticeDialog extends StatefulWidget {
+  const _HostNoticeDialog({super.key});
+
+  @override
+  State<_HostNoticeDialog> createState() => _HostNoticeDialogState();
+}
+
+class _HostNoticeDialogState extends State<_HostNoticeDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    // 다이얼로그 위젯이 실제로 제거될 때 컨트롤러를 해제합니다.
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('참여자에게 공지 보내기'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLines: 4,
+        maxLength: 300,
+        decoration: const InputDecoration(
+          hintText: '예) 10분 늦어요! 입구 앞에서 만나요.',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+          },
+          child: const Text('취소'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            Navigator.of(context).pop(_controller.text);
+          },
+          child: const Text('보내기'),
+        ),
+      ],
     );
   }
 }

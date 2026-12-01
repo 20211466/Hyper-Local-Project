@@ -31,6 +31,8 @@ class MapScreen extends StatefulWidget {
 }
 
 class MapScreenState extends State<MapScreen> {
+  MapScreenState();
+
   late Stream<QuerySnapshot> _meetingsStream;
   late Stream<QuerySnapshot> _safeZonesStream;
 
@@ -58,7 +60,6 @@ class MapScreenState extends State<MapScreen> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
   String _selectedCategory = '기타';
-  TimeOfDay? _selectedTime;
 
   int _maxParticipants = 4;
   final List<String> _categories = ['운동', '식사', '공부', '게임', '산책', '기타'];
@@ -457,7 +458,6 @@ class MapScreenState extends State<MapScreen> {
       );
 
       // 1순위: 카카오맵 도보 길찾기.
-      // 카카오 공식 URL Scheme의 도보 이동수단 값은 foot입니다.
       final Uri kakaoMapUrl = Uri.parse(
         'kakaomap://route'
         '?sp=${start.latitude},${start.longitude}'
@@ -466,7 +466,6 @@ class MapScreenState extends State<MapScreen> {
       );
 
       // 2순위: 네이버 지도 도보 길찾기.
-      // appname은 android/app/build.gradle.kts의 applicationId와 같아야 합니다.
       final Uri naverMapUrl = Uri.parse(
         'nmap://route/walk'
         '?slat=${start.latitude}'
@@ -577,10 +576,7 @@ class MapScreenState extends State<MapScreen> {
     final inputNote = _noteController.text.trim();
 
     if (inputTitle.isEmpty && inputNote.isEmpty) {
-      showFeedback(
-        '모임 주제나 상세 설명을 하나 이상 입력해 주세요.',
-        isError: true,
-      );
+      showFeedback('모임 주제나 상세 설명을 하나 이상 입력해 주세요.', isError: true);
       return;
     }
 
@@ -610,7 +606,8 @@ class MapScreenState extends State<MapScreen> {
         ),
       );
 
-      final prompt = '''
+      final prompt =
+          '''
 너는 동네 번개 모임의 모집글을 작성하는 도우미야.
 사용자가 입력한 정보를 바탕으로 모임 제목과 상세 설명을 모두 작성해.
 
@@ -646,9 +643,7 @@ class MapScreenState extends State<MapScreen> {
       final jsonStart = responseText.indexOf('{');
       final jsonEnd = responseText.lastIndexOf('}');
       if (jsonStart < 0 || jsonEnd <= jsonStart) {
-        throw const FormatException(
-          'AI 응답에서 제목과 상세 설명을 읽지 못했습니다. 다시 시도해 주세요.',
-        );
+        throw const FormatException('AI 응답에서 제목과 상세 설명을 읽지 못했습니다. 다시 시도해 주세요.');
       }
       responseText = responseText.substring(jsonStart, jsonEnd + 1);
 
@@ -656,15 +651,11 @@ class MapScreenState extends State<MapScreen> {
       try {
         decoded = jsonDecode(responseText);
       } on FormatException {
-        throw const FormatException(
-          'AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.',
-        );
+        throw const FormatException('AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.');
       }
 
       if (decoded is! Map) {
-        throw const FormatException(
-          'AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.',
-        );
+        throw const FormatException('AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.');
       }
 
       final generatedTitle = (decoded['title'] ?? '').toString().trim();
@@ -690,7 +681,8 @@ class MapScreenState extends State<MapScreen> {
             offset: generatedDescription.length,
           ),
         );
-        _aiPolishFeedback = 'AI가 모임 제목과 상세 설명을 모두 작성했습니다. 내용을 확인하고 자유롭게 수정해 주세요.';
+        _aiPolishFeedback =
+            'AI가 모임 제목과 상세 설명을 모두 작성했습니다. 내용을 확인하고 자유롭게 수정해 주세요.';
         _aiPolishFeedbackIsError = false;
       });
 
@@ -1035,6 +1027,74 @@ class MapScreenState extends State<MapScreen> {
     return null;
   }
 
+  String _formatMeetingDateTime(DateTime value, BuildContext context) {
+    final now = DateTime.now();
+    final isToday =
+        value.year == now.year &&
+        value.month == now.month &&
+        value.day == now.day;
+    final dateText = isToday ? '오늘' : '${value.month}월 ${value.day}일';
+    return '$dateText ${TimeOfDay.fromDateTime(value).format(context)}';
+  }
+
+  String _formatCreatedAt(DateTime? createdAt, BuildContext context) {
+    if (createdAt == null) return '등록 시간 정보 없음';
+
+    final difference = DateTime.now().difference(createdAt);
+    String relativeText;
+    if (difference.isNegative || difference.inSeconds < 60) {
+      relativeText = '방금 전';
+    } else if (difference.inMinutes < 60) {
+      relativeText = '${difference.inMinutes}분 전';
+    } else if (difference.inHours < 24) {
+      relativeText = '${difference.inHours}시간 전';
+    } else {
+      relativeText = '${difference.inDays}일 전';
+    }
+
+    return '${_formatMeetingDateTime(createdAt, context)} · $relativeText';
+  }
+
+  // 모임 시간 설정 오류를 별도 다이얼로그로 안내합니다.
+  // BottomSheet 위에 표시되므로 SnackBar가 가려지는 문제를 피할 수 있습니다.
+  Future<void> _showTimeValidationDialog(String message) async {
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.access_time_filled, color: Colors.deepOrange),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text('시간 설정을 확인해주세요', style: TextStyle(fontSize: 18)),
+            ),
+          ],
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(fontSize: 15, height: 1.5),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.green,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text('확인'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _onMarkerTapped(String docId, Map<String, dynamic> data) async {
     if (_isSheetOpen) return;
     setState(() => _isSheetOpen = true);
@@ -1064,6 +1124,34 @@ class MapScreenState extends State<MapScreen> {
             final max = (data['maxParticipants'] as num?)?.toInt() ?? 4;
             final title = (data['title'] ?? '제목 없음').toString();
             final category = (data['category'] ?? '기타').toString();
+            final now = DateTime.now();
+            final createdAt = _readMeetingDate(data['createdAt']);
+            final startsAt = _readMeetingDate(data['startsAt']);
+            final deadlineAt = _readMeetingDate(data['deadline']);
+            final isMeetingStarted = startsAt != null && !startsAt.isAfter(now);
+            final isRecruitmentClosed =
+                deadlineAt != null && !deadlineAt.isAfter(now);
+            final isRecruitmentFull = current >= max;
+            final statusText = isMeetingStarted
+                ? '모임 시작'
+                : isRecruitmentClosed
+                ? '모집 마감'
+                : isRecruitmentFull
+                ? '모집 완료'
+                : '모집 중';
+            final statusColor = isMeetingStarted || isRecruitmentClosed
+                ? Colors.grey
+                : isRecruitmentFull
+                ? Colors.orange
+                : Colors.green;
+            final canJoin =
+                !isMeetingStarted && !isRecruitmentClosed && !isRecruitmentFull;
+            final startTimeText = startsAt != null
+                ? _formatMeetingDateTime(startsAt, sheetContext)
+                : (data['time'] ?? '시간 미정').toString();
+            final deadlineTimeText = deadlineAt != null
+                ? _formatMeetingDateTime(deadlineAt, sheetContext)
+                : (data['deadlineTime'] ?? '마감 시간 정보 없음').toString();
 
             return SafeArea(
               child: Padding(
@@ -1165,23 +1253,167 @@ class MapScreenState extends State<MapScreen> {
                         minHeight: 12,
                       ),
                     ),
-                    const SizedBox(height: 25),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.access_time,
-                          color: Colors.orange,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '⏰ 오늘 ${(data['time'] ?? '시간 미정')} 까지 모여요!',
-                          style: const TextStyle(
-                            color: Colors.orange,
-                            fontWeight: FontWeight.bold,
+                    const SizedBox(height: 20),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade50,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.grey.shade200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Text(
+                                '모임 시간 안내',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                              const Spacer(),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: statusColor.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  statusText,
+                                  style: TextStyle(
+                                    color: statusColor,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 13),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.edit_calendar_outlined,
+                                size: 17,
+                                color: Colors.grey.shade600,
+                              ),
+                              const SizedBox(width: 8),
+                              const SizedBox(
+                                width: 94,
+                                child: Text(
+                                  '등록 시간',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  _formatCreatedAt(createdAt, sheetContext),
+                                  textAlign: TextAlign.end,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black87,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 11),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.event_busy,
+                                size: 18,
+                                color: Colors.deepOrange,
+                              ),
+                              const SizedBox(width: 8),
+                              const SizedBox(
+                                width: 94,
+                                child: Text(
+                                  '모집 마감',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  deadlineTimeText,
+                                  textAlign: TextAlign.end,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: isRecruitmentClosed
+                                        ? Colors.grey.shade600
+                                        : Colors.deepOrange.shade700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 11),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.schedule,
+                                size: 18,
+                                color: Colors.green,
+                              ),
+                              const SizedBox(width: 8),
+                              const SizedBox(
+                                width: 94,
+                                child: Text(
+                                  '모임 시작',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  startTimeText,
+                                  textAlign: TextAlign.end,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: isMeetingStarted
+                                        ? Colors.grey.shade600
+                                        : Colors.green.shade700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 11),
+                          const Divider(height: 1),
+                          const SizedBox(height: 9),
+                          Text(
+                            isMeetingStarted
+                                ? '모임 시작 시간이 지났어요.'
+                                : isRecruitmentClosed
+                                ? '모집이 마감되어 더 이상 참여 신청할 수 없어요.'
+                                : isRecruitmentFull
+                                ? '참여 인원이 모두 모였어요.'
+                                : '모집 마감 시간 전까지 참여 신청할 수 있어요.',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.black54,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 25),
                     SizedBox(
@@ -1192,6 +1424,8 @@ class MapScreenState extends State<MapScreen> {
                             ? null
                             : isAlreadyJoined
                             ? () => Navigator.pop(sheetContext, 'open_detail')
+                            : !canJoin
+                            ? null
                             : () async {
                                 final joiningUser =
                                     FirebaseAuth.instance.currentUser;
@@ -1294,8 +1528,9 @@ class MapScreenState extends State<MapScreen> {
                                       ) async {
                                         final meetingSnapshot =
                                             await transaction.get(meetingRef);
-                                        if (!meetingSnapshot.exists)
+                                        if (!meetingSnapshot.exists) {
                                           return 'missing';
+                                        }
 
                                         final latestData =
                                             meetingSnapshot.data() ??
@@ -1308,18 +1543,21 @@ class MapScreenState extends State<MapScreen> {
                                               )
                                             : <dynamic>[];
 
+                                        // 방장에게 강퇴당한 사용자는 다시 참여할 수 없습니다.
+                                        final kicked =
+                                            latestData['kickedUsers'];
+                                        if (kicked is List &&
+                                            kicked.contains(joiningUser.uid)) {
+                                          return 'kicked';
+                                        }
+
+                                        // 이미 참여했거나 모임 방장인 경우
                                         if (latestData['creatorId'] ==
                                                 joiningUser.uid ||
                                             latestParticipants.contains(
                                               joiningUser.uid,
                                             )) {
                                           return 'already_joined';
-                                        }
-                                        final kicked =
-                                            latestData['kickedUsers'];
-                                        if (kicked is List &&
-                                            kicked.contains(joiningUser.uid)) {
-                                          return 'kicked';
                                         }
 
                                         final now = DateTime.now();
@@ -1346,8 +1584,9 @@ class MapScreenState extends State<MapScreen> {
                                                     as num?)
                                                 ?.toInt() ??
                                             4;
-                                        if (latestCount >= latestMax)
+                                        if (latestCount >= latestMax) {
                                           return 'full';
+                                        }
 
                                         transaction.update(meetingRef, {
                                           'participants': <dynamic>[
@@ -1368,9 +1607,9 @@ class MapScreenState extends State<MapScreen> {
                                       joinStatus == 'kicked') {
                                     final message = switch (joinStatus) {
                                       'full' => '모임 정원이 모두 찼습니다.',
+                                      'expired' => '모임 마감 시간이 지나 참여할 수 없습니다.',
                                       'kicked' =>
                                         '방장에 의해 내보내진 모임에는 다시 참여할 수 없습니다.',
-                                      'expired' => '모임 마감 시간이 지나 참여할 수 없습니다.',
                                       _ => '이미 삭제된 모임입니다.',
                                     };
                                     setSheetState(() => isJoining = false);
@@ -1439,10 +1678,10 @@ class MapScreenState extends State<MapScreen> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: isAlreadyJoined
                               ? Colors.green
-                              : (current < max
+                              : (canJoin
                                     ? Colors.amber[400]
                                     : Colors.grey[300]),
-                          foregroundColor: isAlreadyJoined || current < max
+                          foregroundColor: isAlreadyJoined || canJoin
                               ? Colors.white
                               : Colors.black87,
                           elevation: 0,
@@ -1462,9 +1701,9 @@ class MapScreenState extends State<MapScreen> {
                             : Text(
                                 isAlreadyJoined
                                     ? '모임 상세 및 길안내'
-                                    : (current < max
-                                          ? '⚡ 이 번개 참여하기'
-                                          : '아쉽지만 인원이 꽉 찼어요'),
+                                    : canJoin
+                                    ? '⚡ 이 번개 참여하기'
+                                    : statusText,
                                 style: const TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
@@ -1564,19 +1803,25 @@ class MapScreenState extends State<MapScreen> {
   void _showInputSheet(LatLng pos) async {
     if (_isSheetOpen) return;
     DateTime? startsAt;
+    DateTime? deadlineAt;
     _aiPolishFeedback = null;
     _aiPolishFeedbackIsError = false;
     setState(() => _isSheetOpen = true);
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.85,
+      ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
       ),
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) => Padding(
           padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom,
+            bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
             top: 24,
             left: 24,
             right: 24,
@@ -1616,7 +1861,6 @@ class MapScreenState extends State<MapScreen> {
                             _titleController.clear();
                             _noteController.clear();
                             _maxParticipants = 4;
-                            _selectedTime = null;
                           }
                         });
                       },
@@ -1769,23 +2013,42 @@ class MapScreenState extends State<MapScreen> {
                     ),
                   ],
                 ),
-                MeetingStartTimeField(onChanged: (value) => startsAt = value),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    _selectedTime == null
-                        ? "마감 시간 선택"
-                        : "마감: ${_selectedTime!.format(context)}",
-                  ),
-                  trailing: const Icon(Icons.access_time, color: Colors.green),
-                  onTap: () async {
-                    final picked = await showTimePicker(
-                      context: context,
-                      initialTime: TimeOfDay.now(),
-                    );
-                    if (picked != null)
-                      setSheetState(() => _selectedTime = picked);
+                MeetingStartTimeField(
+                  title: '모임 시작 시간',
+                  emptyText: '시작 시간 선택하기',
+                  description: '오늘 이 시간에 모임을 시작해요.',
+                  pickerHelpText: '오늘 모임이 시작될 시간을 선택해주세요',
+                  selectedSuffix: '시작',
+                  accentColor: Colors.green,
+                  icon: Icons.schedule,
+                  onChanged: (value) {
+                    startsAt = value;
                   },
+                ),
+                const SizedBox(height: 10),
+                MeetingStartTimeField(
+                  title: '모임 마감 시간',
+                  emptyText: '마감 시간 선택하기',
+                  description: '이 시간까지 다른 사용자가 참여 신청을 할 수 있어요.',
+                  pickerHelpText: '오늘 모임 참여 신청을 마감할 시간을 선택해주세요',
+                  selectedSuffix: '마감',
+                  accentColor: Colors.deepOrange,
+                  icon: Icons.event_busy,
+                  onChanged: (value) {
+                    deadlineAt = value;
+                  },
+                ),
+                const SizedBox(height: 8),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    '날짜는 오늘로 자동 설정돼요. 마감 시간은 시작 시간보다 먼저여야 해요. 알림은 시작 시간을 기준으로 발송해요.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.black54,
+                      height: 1.4,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 20),
                 SizedBox(
@@ -1793,203 +2056,271 @@ class MapScreenState extends State<MapScreen> {
                   height: 50,
                   child: ElevatedButton(
                     onPressed: () async {
-                      if (_titleController.text.isNotEmpty &&
-                          _selectedTime != null) {
-                        final start = startsAt;
-                        final validationNow = DateTime.now();
-                        final deadline = DateTime(
-                          validationNow.year, validationNow.month, validationNow.day,
-                          _selectedTime!.hour, _selectedTime!.minute,
+                      final title = _titleController.text.trim();
+                      if (title.isEmpty) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          const SnackBar(
+                            content: Text('모임 제목을 입력해주세요.'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
                         );
-                        if (start == null || !start.isAfter(validationNow) ||
-                            !deadline.isAfter(validationNow) || deadline.isAfter(start)) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text(
-                              '미래의 시작 일시를 선택해주세요. 모집 마감은 현재 이후, 모임 시작 이전이어야 합니다.',
-                            )),
-                          );
-                          return;
-                        }
-                        showDialog(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (context) =>
-                              const Center(child: CircularProgressIndicator()),
-                        );
+                        return;
+                      }
 
+                      final start = startsAt;
+                      if (start == null) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          const SnackBar(
+                            content: Text('모임 시작 시간을 선택해주세요.'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        return;
+                      }
+
+                      final deadline = deadlineAt;
+                      if (deadline == null) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          const SnackBar(
+                            content: Text('모임 마감 시간을 선택해주세요.'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        return;
+                      }
+
+                      final validationNow = DateTime.now();
+                      final minimumAllowedTime = validationNow.add(
+                        const Duration(minutes: 2),
+                      );
+                      if (!start.isAfter(minimumAllowedTime)) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          const SnackBar(
+                            content: Text('모임 시작은 현재보다 2분 이상 뒤로 선택해주세요.'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        return;
+                      }
+
+                      if (!deadline.isAfter(minimumAllowedTime)) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          const SnackBar(
+                            content: Text('모임 마감 시간은 현재보다 2분 이상 뒤로 선택해주세요.'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        return;
+                      }
+
+                      // 마감 시간은 시작 시간보다 반드시 빨라야 합니다.
+                      if (!deadline.isBefore(start)) {
+                        await _showTimeValidationDialog(
+                          '모임 마감 시간은 모임 시작 시간보다 먼저여야 해요.\n\n'
+                          '예를 들어 모임 시작이 오후 9시라면 모집 마감은 오후 8시처럼 더 빠른 시간으로 설정해주세요.',
+                        );
+                        return;
+                      }
+
+                      showDialog(
+                        context: sheetContext,
+                        barrierDismissible: false,
+                        builder: (dialogContext) =>
+                            const Center(child: CircularProgressIndicator()),
+                      );
+
+                      try {
+                        String savedRegion = '전체';
+                        String savedDong = '동네 미상';
+
+                        // 주소 변환(Geocoding) 실패 시 앱이 터지지 않도록 예외 처리
                         try {
-                          String savedRegion = '전체';
-                          String savedDong = '동네 미상';
-
-                          // 주소 변환(Geocoding) 실패 시 앱이 터지지 않도록 예외 처리
-                          try {
-                            List<Placemark> placemarks =
-                                await placemarkFromCoordinates(
-                                  pos.latitude,
-                                  pos.longitude,
-                                );
-                            if (placemarks.isNotEmpty) {
-                              final Placemark place = placemarks[0];
-                              final String adminArea =
-                                  place.administrativeArea ?? '';
-                              final String regionText =
-                                  [
-                                        place.administrativeArea,
-                                        place.subAdministrativeArea,
-                                        place.locality,
-                                        place.subLocality,
-                                      ]
-                                      .where(
-                                        (value) =>
-                                            value != null &&
-                                            value.trim().isNotEmpty,
-                                      )
-                                      .join(' ')
-                                      .toLowerCase()
-                                      .replaceAll(RegExp(r'\s+'), '');
-
-                              if (regionText.contains('서울') ||
-                                  regionText.contains('seoul')) {
-                                savedRegion = '서울';
-                              } else if (regionText.contains('인천') ||
-                                  regionText.contains('incheon')) {
-                                savedRegion = '인천';
-                              } else if (regionText.contains('경기') ||
-                                  regionText.contains('gyeonggi') ||
-                                  regionText.contains('남양주') ||
-                                  regionText.contains('namyangju') ||
-                                  regionText.contains('가평') ||
-                                  regionText.contains('고양') ||
-                                  regionText.contains('수원') ||
-                                  regionText.contains('성남') ||
-                                  regionText.contains('의정부') ||
-                                  regionText.contains('파주') ||
-                                  regionText.contains('용인') ||
-                                  regionText.contains('하남') ||
-                                  regionText.contains('구리') ||
-                                  regionText.contains('김포') ||
-                                  regionText.contains('화성') ||
-                                  regionText.contains('평택')) {
-                                savedRegion = '경기';
-                              } else if (regionText.contains('강원') ||
-                                  regionText.contains('gangwon')) {
-                                savedRegion = '강원';
-                              } else if (regionText.contains('충청') ||
-                                  regionText.contains('충북') ||
-                                  regionText.contains('충남') ||
-                                  regionText.contains('대전') ||
-                                  regionText.contains('세종') ||
-                                  regionText.contains('chungcheong')) {
-                                savedRegion = '충청';
-                              } else if (regionText.contains('전라') ||
-                                  regionText.contains('전북') ||
-                                  regionText.contains('전남') ||
-                                  regionText.contains('광주광역시') ||
-                                  regionText.contains('jeolla')) {
-                                savedRegion = '전라';
-                              } else if (regionText.contains('경상') ||
-                                  regionText.contains('경북') ||
-                                  regionText.contains('경남') ||
-                                  regionText.contains('부산') ||
-                                  regionText.contains('대구') ||
-                                  regionText.contains('울산') ||
-                                  regionText.contains('gyeongsang')) {
-                                savedRegion = '경상';
-                              } else if (regionText.contains('제주') ||
-                                  regionText.contains('jeju')) {
-                                savedRegion = '제주';
-                              } else {
-                                // 지역 판별이 안 되면 이전 값을 유지하되, 빈 값은 전체로 저장합니다.
-                                savedRegion = adminArea.trim().isEmpty
-                                    ? '전체'
-                                    : adminArea.trim();
-                              }
-
-                              final dongCandidates = [
-                                place.subLocality,
-                                place.locality,
-                                place.subAdministrativeArea,
-                                place.thoroughfare,
-                              ];
-                              savedDong = dongCandidates
-                                  .where(
-                                    (value) =>
-                                        value != null &&
-                                        value.trim().isNotEmpty,
-                                  )
-                                  .map((value) => value!.trim())
-                                  .firstWhere(
-                                    (value) => value.isNotEmpty,
-                                    orElse: () => '동네 미상',
-                                  );
-                            }
-                          } catch (geoError) {
-                            print("주소 변환 실패(기본값 사용): $geoError");
-                          }
-
-                          // 안심지킴이집 거리 검사 수행
-                          Map<String, dynamic> safeCheck =
-                              await _checkNearestSafeZone(
+                          List<Placemark> placemarks =
+                              await placemarkFromCoordinates(
                                 pos.latitude,
                                 pos.longitude,
                               );
+                          if (placemarks.isNotEmpty) {
+                            final Placemark place = placemarks[0];
+                            final String adminArea =
+                                place.administrativeArea ?? '';
+                            final String regionText =
+                                [
+                                      place.administrativeArea,
+                                      place.subAdministrativeArea,
+                                      place.locality,
+                                      place.subLocality,
+                                    ]
+                                    .where(
+                                      (value) =>
+                                          value != null &&
+                                          value.trim().isNotEmpty,
+                                    )
+                                    .join(' ')
+                                    .toLowerCase()
+                                    .replaceAll(RegExp(r'\s+'), '');
 
-                          final now = DateTime.now();
-                          final d = DateTime(
-                            now.year,
-                            now.month,
-                            now.day,
-                            _selectedTime!.hour,
-                            _selectedTime!.minute,
-                          );
-                          // 시작 일시가 나중인 모임도 시작 전에 만료되지 않게 합니다.
-                          final expireTime = start.add(const Duration(days: 3));
-                          final user = FirebaseAuth.instance.currentUser;
+                            if (regionText.contains('서울') ||
+                                regionText.contains('seoul')) {
+                              savedRegion = '서울';
+                            } else if (regionText.contains('인천') ||
+                                regionText.contains('incheon')) {
+                              savedRegion = '인천';
+                            } else if (regionText.contains('경기') ||
+                                regionText.contains('gyeonggi') ||
+                                regionText.contains('남양주') ||
+                                regionText.contains('namyangju') ||
+                                regionText.contains('가평') ||
+                                regionText.contains('고양') ||
+                                regionText.contains('수원') ||
+                                regionText.contains('성남') ||
+                                regionText.contains('의정부') ||
+                                regionText.contains('파주') ||
+                                regionText.contains('용인') ||
+                                regionText.contains('하남') ||
+                                regionText.contains('구리') ||
+                                regionText.contains('김포') ||
+                                regionText.contains('화성') ||
+                                regionText.contains('평택')) {
+                              savedRegion = '경기';
+                            } else if (regionText.contains('강원') ||
+                                regionText.contains('gangwon')) {
+                              savedRegion = '강원';
+                            } else if (regionText.contains('충청') ||
+                                regionText.contains('충북') ||
+                                regionText.contains('충남') ||
+                                regionText.contains('대전') ||
+                                regionText.contains('세종') ||
+                                regionText.contains('chungcheong')) {
+                              savedRegion = '충청';
+                            } else if (regionText.contains('전라') ||
+                                regionText.contains('전북') ||
+                                regionText.contains('전남') ||
+                                regionText.contains('광주광역시') ||
+                                regionText.contains('jeolla')) {
+                              savedRegion = '전라';
+                            } else if (regionText.contains('경상') ||
+                                regionText.contains('경북') ||
+                                regionText.contains('경남') ||
+                                regionText.contains('부산') ||
+                                regionText.contains('대구') ||
+                                regionText.contains('울산') ||
+                                regionText.contains('gyeongsang')) {
+                              savedRegion = '경상';
+                            } else if (regionText.contains('제주') ||
+                                regionText.contains('jeju')) {
+                              savedRegion = '제주';
+                            } else {
+                              savedRegion = adminArea.trim().isEmpty
+                                  ? '전체'
+                                  : adminArea.trim();
+                            }
 
-                          final meetingData = {
-                            'title': _titleController.text,
-                            'category': _selectedCategory,
-                            'description': _noteController.text,
-                            'time': _selectedTime!.format(context),
-                            'lat': pos.latitude,
-                            'lng': pos.longitude,
-                            'region': savedRegion,
-                            'dong': savedDong,
-                            'isSafeZone': safeCheck['isSafe'], // 안심 구역 여부
-                            'safeZoneName': safeCheck['storeName'], // 편의점 이름
-                            'safeZoneDistance':
-                                safeCheck['distance'], // 거리 (미터)
-                            'currentParticipants': 1,
-                            'maxParticipants': _maxParticipants,
-                            'deadline': Timestamp.fromDate(d),
-                            'startsAt': Timestamp.fromDate(start),
-                            'expireAt': Timestamp.fromDate(expireTime),
-                            'creatorId': user?.uid ?? '',
-                            'participants': user != null ? [user.uid] : [],
-                            'createdAt': FieldValue.serverTimestamp(),
-                          };
-
-                          final meetingRef = await _firestore
-                              .collection('meetings')
-                              .add(meetingData);
-                          await ChatService().createRoomForMeeting(
-                            meetingId: meetingRef.id,
-                            meetingData: meetingData,
-                          );
-
-                          _titleController.clear();
-                          _noteController.clear();
-
-                          if (mounted) {
-                            Navigator.pop(context); // 로딩 닫기
-                            Navigator.pop(context); // 시트 닫기
+                            final dongCandidates = [
+                              place.subLocality,
+                              place.locality,
+                              place.subAdministrativeArea,
+                              place.thoroughfare,
+                            ];
+                            savedDong = dongCandidates
+                                .where(
+                                  (value) =>
+                                      value != null && value.trim().isNotEmpty,
+                                )
+                                .map((value) => value!.trim())
+                                .firstWhere(
+                                  (value) => value.isNotEmpty,
+                                  orElse: () => '동네 미상',
+                                );
                           }
-                        } catch (e) {
-                          Navigator.pop(context);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('번개 생성 실패: $e')),
-                          );
+                        } catch (geoError) {
+                          print("주소 변환 실패(기본값 사용): $geoError");
                         }
+
+                        // 안심지킴이집 거리 검사 수행
+                        Map<String, dynamic> safeCheck =
+                            await _checkNearestSafeZone(
+                              pos.latitude,
+                              pos.longitude,
+                            );
+
+                        // 주소 변환과 안전 구역 확인 중 시간이 지나지 않았는지 다시 확인합니다.
+                        final saveValidationNow = DateTime.now();
+                        if (!start.isAfter(saveValidationNow) ||
+                            !deadline.isAfter(saveValidationNow)) {
+                          Navigator.of(sheetContext).pop(); // 로딩 닫기
+                          ScaffoldMessenger.of(sheetContext).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                '선택한 시작 시간 또는 마감 시간이 지났어요. 시간을 다시 선택해주세요.',
+                              ),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                          return;
+                        }
+
+                        if (!deadline.isBefore(start)) {
+                          Navigator.of(sheetContext).pop(); // 로딩 닫기
+                          await _showTimeValidationDialog(
+                            '모임 마감 시간은 모임 시작 시간보다 먼저여야 해요.\n\n'
+                            '모임 시작 시간보다 더 빠른 시간으로 다시 설정해주세요.',
+                          );
+                          return;
+                        }
+
+                        // 날짜 입력은 제공하지 않고, 시작/마감 모두 오늘 날짜 + 선택한 시간으로 저장합니다.
+                        // 참여 신청은 마감 시간까지만 가능하며, 알림 기준은 startsAt(모임 시작 시간)입니다.
+                        final expireTime = start.add(const Duration(days: 3));
+                        final user = FirebaseAuth.instance.currentUser;
+
+                        final meetingData = {
+                          'title': title,
+                          'category': _selectedCategory,
+                          'description': _noteController.text.trim(),
+                          'time': TimeOfDay.fromDateTime(start).format(context),
+                          'deadlineTime': TimeOfDay.fromDateTime(
+                            deadline,
+                          ).format(context),
+                          'lat': pos.latitude,
+                          'lng': pos.longitude,
+                          'region': savedRegion,
+                          'dong': savedDong,
+                          'isSafeZone': safeCheck['isSafe'],
+                          'safeZoneName': safeCheck['storeName'],
+                          'safeZoneDistance': safeCheck['distance'],
+                          'currentParticipants': 1,
+                          'maxParticipants': _maxParticipants,
+                          'deadline': Timestamp.fromDate(deadline),
+                          'startsAt': Timestamp.fromDate(start),
+                          'expireAt': Timestamp.fromDate(expireTime),
+                          'creatorId': user?.uid ?? '',
+                          'participants': user != null ? [user.uid] : [],
+                          'createdAt': FieldValue.serverTimestamp(),
+                        };
+
+                        final meetingRef = await _firestore
+                            .collection('meetings')
+                            .add(meetingData);
+                        await ChatService().createRoomForMeeting(
+                          meetingId: meetingRef.id,
+                          meetingData: meetingData,
+                        );
+
+                        _titleController.clear();
+                        _noteController.clear();
+
+                        if (mounted) {
+                          Navigator.of(sheetContext).pop(); // 로딩 닫기
+                          Navigator.of(sheetContext).pop(); // 시트 닫기
+                        }
+                      } catch (e) {
+                        if (Navigator.of(sheetContext).canPop()) {
+                          Navigator.of(sheetContext).pop();
+                        }
+                        ScaffoldMessenger.of(
+                          sheetContext,
+                        ).showSnackBar(SnackBar(content: Text('번개 생성 실패: $e')));
                       }
                     },
                     style: ElevatedButton.styleFrom(
@@ -2015,10 +2346,12 @@ class MapScreenState extends State<MapScreen> {
         ),
       ),
     );
-    setState(() {
-      _isSheetOpen = false;
-      _tempMarker = null;
-    });
+    if (mounted) {
+      setState(() {
+        _isSheetOpen = false;
+        _tempMarker = null;
+      });
+    }
   }
 
   Widget _buildTransportFilter() {
@@ -2174,7 +2507,7 @@ class MapScreenState extends State<MapScreen> {
                     BitmapDescriptor.defaultMarkerWithHue(
                       BitmapDescriptor.hueBlue,
                     ),
-                zIndex: 1, // 번개 모임보다 밑에 깔리게 Z축 설정
+                zIndex: 1,
                 infoWindow: InfoWindow(
                   title: '🛡️ ${data['name']}',
                   snippet: data['address'],
@@ -2206,8 +2539,9 @@ class MapScreenState extends State<MapScreen> {
                 .toString()
                 .toLowerCase();
             final query = _searchQuery.toLowerCase();
-            if (!title.contains(query) && !description.contains(query))
+            if (!title.contains(query) && !description.contains(query)) {
               continue;
+            }
           }
 
           double lat = data['lat'] ?? 0.0;
@@ -2306,7 +2640,6 @@ class MapScreenState extends State<MapScreen> {
               mapToolbarEnabled: false,
               compassEnabled: true,
             ),
-
             Positioned(
               top: 50,
               left: 0,
@@ -2462,7 +2795,6 @@ class MapScreenState extends State<MapScreen> {
                 ],
               ),
             ),
-
             // 전국 번개 구경: 기존 기능은 유지하고 버튼 크기만 축소
             Positioned(
               bottom: 180,
@@ -2502,7 +2834,6 @@ class MapScreenState extends State<MapScreen> {
                 ),
               ),
             ),
-
             Positioned(
               bottom: 110,
               right: 20,
@@ -2520,7 +2851,6 @@ class MapScreenState extends State<MapScreen> {
                 child: const Icon(Icons.my_location, color: Colors.blue),
               ),
             ),
-
             // 긴급 대피: 기존 동작은 유지하고 버튼 크기만 축소
             Positioned(
               bottom: 110,
@@ -2557,7 +2887,6 @@ class MapScreenState extends State<MapScreen> {
                 ),
               ),
             ),
-
             Positioned(
               bottom: 40,
               left: 0,
